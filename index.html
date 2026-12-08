@@ -2853,7 +2853,7 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
       // ================= Tree ⇄ Title Calligraphy Morph (圣诞树本体变形为文字) =================
       // The title glyphs are rasterized once on an offscreen canvas. A dedicated dense
       // particle system (buildTextLettersSystem) lands EVERY particle on glyph ink so the
-      // five characters read as solid glowing strokes; the tree needles meanwhile all fan
+      // four characters read as solid glowing strokes; the tree needles meanwhile all fan
       // outward like shed pine needles, leaving the letters standing alone against the sky.
       const TEXT_WORLD_W = 7.8;   // world width of the title band
       const TEXT_WORLD_H = 2.1;   // world height of the title band
@@ -2872,12 +2872,12 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 2;
         ctx.lineJoin = 'round';
-        ctx.font = '900 80px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
-        try { ctx.letterSpacing = '16px'; } catch (e) {}
+        ctx.font = '900 92px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
+        try { ctx.letterSpacing = '18px'; } catch (e) {}
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillText('麻将圣诞树', w / 2, h / 2 + 4);
-        ctx.strokeText('麻将圣诞树', w / 2, h / 2 + 4);
+        ctx.fillText('圣诞快乐', w / 2, h / 2 + 4);
+        ctx.strokeText('圣诞快乐', w / 2, h / 2 + 4);
         const img = ctx.getImageData(0, 0, w, h).data;
         const data = new Uint8Array(w * h);
         for (let i = 0; i < w * h; i++) data[i] = img[i * 4 + 3] > 120 ? 1 : 0;
@@ -3097,7 +3097,7 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
               // Bouquet flip: mirror the whole tree vertically so it inverts into a flower bouquet
               p.y = mix(p.y, uBouquetAxis - p.y, uBouquet);
 
-              // Title calligraphy morph: the tree body re-spells itself as 「麻将圣诞树」
+              // Title calligraphy morph: the tree body re-spells itself as 「圣诞快乐」
               p = mix(p, aTextPos, uText);
 
               // Gentle organic pine-bough breathing + spiral shimmer wave
@@ -3157,7 +3157,7 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
       const foliageMirrorPoints = buildFoliageSystem(true);
       mirrorGroup.add(foliageMirrorPoints);
 
-      // ================= Dense Title Letter System (聚成「麻将圣诞树」大字) =================
+      // ================= Dense Title Letter System (聚成「圣诞快乐」大字) =================
       // The letters are a dedicated point cloud: every particle lands exactly on glyph ink
       // (24 hash attempts), glows a steady warm gold-white with NO twinkle, and uses a fixed
       // pixel size so the strokes are equally crisp on desktop and phone. The tree needles
@@ -3183,8 +3183,9 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
             if (mask.data[py * mask.w + px] > 0.5) { h1 = hk1; h2 = hk2; break; }
           }
           // Letter stroke point (gentle z-arc keeps a hand-arranged 3D feel)
+          // 注意：遮罩第 0 行是画布顶部，必须用 (0.5 - h2) 才能让字正过来（否则上下颠倒）
           textPos[i3]     = (h1 - 0.5) * TEXT_WORLD_W;
-          textPos[i3 + 1] = TEXT_WORLD_Y + (h2 - 0.5) * TEXT_WORLD_H;
+          textPos[i3 + 1] = TEXT_WORLD_Y + (0.5 - h2) * TEXT_WORLD_H;
           textPos[i3 + 2] = (h1 - 0.5) * 0.28;
           // Gather-in start: a loose ring where the shed needles are drifting
           const ga = frac(Math.sin(s * 91.7) * 24634.6345) * 6.28318;
@@ -4380,7 +4381,7 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
           setTimeout(() => fireworkBurst(), 1700);
         }
         if (mode === 'text') {
-          // The tree dissolves and re-spells itself as 「麻将圣诞树」, then regrows.
+          // The tree dissolves and re-spells itself as 「圣诞快乐」, then regrows.
           // The hold timer is armed later, once the letters are actually fully formed
           // (see the update loop) so slow devices get the full readable hold too.
           if (!silent) state.textWasAuto = false;
@@ -5827,6 +5828,8 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
         }
         state.pitchOffset = lerp(state.pitchOffset, state.targetPitchOffset, dt * 5);
         worldPivot.rotation.y = state.yaw;
+        // 文字始终面向观众：抵消转盘自转（否则 6°/s 的缓慢旋转会在几秒内把字转到侧面看不清）
+        textLettersPoints.rotation.y = -state.yaw * state.textBlend;
 
         starGroup.position.y = lerp(STAR_HOME_Y, STAR_BOUQUET_Y, state.bouquetBlend);
         const revealS = lerp(0.02, 1, state.treeReveal);
@@ -6052,7 +6055,7 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
 
       // read-only debug probe (used by headless self-verification)
       window.__treeProbe = function () {
-        return { reveal: state.treeReveal, asm: state.snowAsmT, mode: state.spatialMode, bouquet: state.bouquetBlend, text: state.textBlend, textShown: state.textAutoShown };
+        return { reveal: state.treeReveal, asm: state.snowAsmT, mode: state.spatialMode, bouquet: state.bouquetBlend, text: state.textBlend, textShown: state.textAutoShown, yaw: state.yaw };
       };
       window.__orientProbe = function () {
         const tiles = [];
