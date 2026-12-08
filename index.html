@@ -1945,6 +1945,38 @@
                 osc.start(now + i * 0.052);
                 osc.stop(now + i * 0.052 + 0.40);
               });
+            } else if (kind === 'clack') {
+              // 麻将牌碰撞声：两声干脆的木质「啪」
+              [0, 0.075].forEach((off, k) => {
+                const osc = ac.createOscillator();
+                const gain = ac.createGain();
+                osc.type = 'triangle';
+                osc.frequency.setValueAtTime(880 - k * 170, now + off);
+                osc.frequency.exponentialRampToValueAtTime(210, now + off + 0.045);
+                gain.gain.setValueAtTime(k ? 0.05 : 0.09, now + off);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + off + 0.05);
+                osc.connect(gain).connect(ac.destination);
+                osc.start(now + off);
+                osc.stop(now + off + 0.055);
+              });
+            } else if (kind === 'gong') {
+              // 碰/杠的喜庆锣声：低频下滑 + 上方泛音
+              const g1 = ac.createOscillator();
+              const g2 = ac.createOscillator();
+              const gain = ac.createGain();
+              g1.type = 'sine';
+              g2.type = 'triangle';
+              g1.frequency.setValueAtTime(196, now);
+              g1.frequency.exponentialRampToValueAtTime(88, now + 0.42);
+              g2.frequency.setValueAtTime(392, now);
+              g2.frequency.exponentialRampToValueAtTime(176, now + 0.42);
+              gain.gain.setValueAtTime(0.085, now);
+              gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+              g1.connect(gain);
+              g2.connect(gain);
+              gain.connect(ac.destination);
+              g1.start(now); g2.start(now);
+              g1.stop(now + 0.52); g2.stop(now + 0.52);
             }
           } catch (_) {}
         }
@@ -3858,6 +3890,8 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
           hNorm,
           theta,
           baseScale,
+          tile: tileEntry.tile,
+          texKey: mahjongTexKey(tileEntry.tile),
           anchor,
           rig,
           mirrorSprite,
@@ -4285,6 +4319,19 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
         spawnStardustBurst(wp, 16, Math.random() > 0.5);
         SoundEngine.playFoley('bounce', item.hNorm);
         SoundEngine.playFoley('celesta', item.hNorm);
+        SoundEngine.playFoley('clack');
+
+        // 特定牌彩蛋：中=红烟花 / 發=绿烟花 / 白=金烟花 / 花牌=彩烟花
+        const secretPal = specialTilePalette(item);
+        if (secretPal >= 0) {
+          const burstPos = new THREE.Vector3();
+          item.anchor.getWorldPosition(burstPos);
+          burstFireworksAt(burstPos, secretPal);
+          SoundEngine.playFoley('gong');
+        }
+
+        // 碰 / 槓：连点三张同款牌碰，第四张槓
+        registerTileCombo(item);
       }
 
       function syncNavigationUI() {
@@ -4471,6 +4518,185 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
         setTimeout(() => { fwWake(); launchFireworkRocket(); }, 240);
         if (Math.random() < 0.7) setTimeout(() => { fwWake(); launchFireworkRocket(); }, 500);
         if (Math.random() < 0.45) setTimeout(() => { fwWake(); launchFireworkRocket(); }, 760);
+      }
+
+      // ================= 麻将彩蛋：特定牌放烟花 + 碰/杠 + 福州话祝福 =================
+      // 点「中」放红烟花、「發」放绿烟花、「白」放金烟花、花牌放彩烟花；
+      // 连点三张同款牌「碰」，第四张「槓」；点树顶星星冒福州话祝福气泡。
+      (function installMahjongSecrets() {
+        const style = document.createElement('style');
+        style.textContent = `
+          .mj-splash { position:fixed; left:50%; top:40%; transform:translate(-50%,-50%); z-index:82; text-align:center; pointer-events:none; }
+          .mj-splash::before { content:''; position:absolute; left:50%; top:50%; width:150%; height:340%; transform:translate(-50%,-50%); background:radial-gradient(closest-side, rgba(4,10,8,.62), rgba(4,10,8,.32) 55%, transparent 72%); z-index:-1; }
+          .mj-splash-main { font-family:"STKaiti","KaiTi","Songti SC","Noto Serif SC",serif; font-weight:900; font-size:min(26vw,180px); line-height:1; color:#ffe08a; text-shadow:0 0 3px rgba(70,40,0,.6),0 0 34px rgba(255,190,70,.95),0 6px 0 rgba(120,60,0,.35); letter-spacing:.06em; }
+          .mj-splash.kong .mj-splash-main { color:#ffc19b; text-shadow:0 0 3px rgba(80,20,0,.6),0 0 40px rgba(255,120,60,.95),0 6px 0 rgba(120,20,0,.4); }
+          .mj-splash-sub { margin-top:8px; font:600 14px/1.4 "PingFang SC","Microsoft YaHei",sans-serif; color:#ffe9b8; letter-spacing:.14em; text-shadow:0 2px 10px rgba(0,0,0,.5); }
+          .fz-bubble { position:fixed; transform:translate(-50%,-100%); z-index:82; background:linear-gradient(180deg,#fffaf0,#ffe7b0); border:2px solid #e3c06a; border-radius:16px; padding:12px 18px 10px; box-shadow:0 10px 30px rgba(0,0,0,.35),0 0 0 4px rgba(255,240,200,.12); pointer-events:none; text-align:center; }
+          .fz-bubble .fz-main { font:700 19px/1.35 "STKaiti","KaiTi","PingFang SC",serif; color:#5a3d12; white-space:nowrap; }
+          .fz-bubble small { display:block; margin-top:3px; font:500 11.5px/1.3 "PingFang SC","Microsoft YaHei",sans-serif; color:#a07c3f; letter-spacing:.05em; }
+          .fz-bubble::after { content:''; position:absolute; left:50%; bottom:-10px; transform:translateX(-50%); border:10px solid transparent; border-top-color:#e3c06a; }
+          .mj-tip { position:fixed; left:50%; bottom:16%; transform:translateX(-50%); z-index:82; background:rgba(20,32,26,.82); color:#ffe9b0; border:1px solid rgba(255,214,120,.5); border-radius:999px; padding:9px 18px; font:600 13px/1.2 "PingFang SC","Microsoft YaHei",sans-serif; letter-spacing:.05em; pointer-events:none; white-space:nowrap; }
+        `;
+        document.head.appendChild(style);
+      })();
+
+      // 特定牌 → 烟花配色：中=红 / 發=绿 / 白=金 / 花牌=按字挑彩
+      function specialTilePalette(item) {
+        const t = item && item.tile;
+        if (!t) return -1;
+        if (t.kind === 'char') {
+          if (t.char === '中') return 1;
+          if (t.char === '發') return 2;
+          if (t.char === '白') return 4;
+        }
+        if (t.kind === 'flower') {
+          const code = (t.char || '花').charCodeAt(0);
+          return [1, 2, 3, 5][code % 4];
+        }
+        return -1;
+      }
+
+      function burstFireworksAt(worldPos, palIdx) {
+        if (!worldPos) return;
+        const v = worldPos.clone().project(camera);
+        if (v.z > 1) return;
+        const x = (v.x * 0.5 + 0.5) * fwW;
+        const y = (-v.y * 0.5 + 0.5) * fwH;
+        fwWake();
+        fwExplode(x, y, FW_PALETTES[palIdx % FW_PALETTES.length]);
+        setTimeout(() => {
+          fwWake();
+          fwExplode(x + (Math.random() - 0.5) * 80, y + (Math.random() - 0.5) * 60,
+            FW_PALETTES[(palIdx + 2) % FW_PALETTES.length]);
+        }, 130);
+      }
+
+      let activeSplash = null;
+      function showMahjongSplash(mainChar, sub, kong) {
+        if (activeSplash) { activeSplash.remove(); activeSplash = null; }
+        const el = document.createElement('div');
+        el.className = 'mj-splash' + (kong ? ' kong' : '');
+        const big = document.createElement('div');
+        big.className = 'mj-splash-main';
+        big.textContent = mainChar;
+        const sm = document.createElement('div');
+        sm.className = 'mj-splash-sub';
+        sm.textContent = sub;
+        el.appendChild(big);
+        el.appendChild(sm);
+        document.body.appendChild(el);
+        activeSplash = el;
+        const anim = el.animate([
+          { opacity: 0, transform: 'translate(-50%,-50%) scale(.35)' },
+          { opacity: 1, transform: 'translate(-50%,-50%) scale(1.14)', offset: 0.28 },
+          { opacity: 1, transform: 'translate(-50%,-50%) scale(1)', offset: 0.52 },
+          { opacity: 0, transform: 'translate(-50%,-56%) scale(1.03)' }
+        ], { duration: 1450, easing: 'cubic-bezier(.2,.9,.25,1)' });
+        anim.onfinish = () => {
+          if (activeSplash === el) activeSplash = null;
+          el.remove();
+        };
+      }
+
+      function showFloatingTip(text) {
+        const el = document.createElement('div');
+        el.className = 'mj-tip';
+        el.textContent = text;
+        document.body.appendChild(el);
+        el.animate([
+          { opacity: 0, transform: 'translate(-50%,12px)' },
+          { opacity: 1, transform: 'translate(-50%,0)', offset: 0.12 },
+          { opacity: 1, transform: 'translate(-50%,0)', offset: 0.82 },
+          { opacity: 0, transform: 'translate(-50%,-6px)' }
+        ], { duration: 3400, easing: 'ease-out' }).onfinish = () => el.remove();
+      }
+
+      // 碰 = 连点同一张牌三下；槓 = 第四下。
+      // 另外两套「点齐特定组合」：中+發+白 → 碰，東+南+西+北 → 槓。
+      let comboKey = '', comboCount = 0, comboAt = 0;
+      let recentKeys = [];
+      let comboHintShown = false, tileClickTotal = 0;
+      function registerTileCombo(item) {
+        const key = item && item.texKey ? item.texKey : '';
+        const now = performance.now();
+        tileClickTotal += 1;
+        if (key && key === comboKey && now - comboAt < 2600) comboCount += 1;
+        else { comboKey = key; comboCount = 1; }
+        comboAt = now;
+        const wp = new THREE.Vector3();
+        if (item) item.anchor.getWorldPosition(wp);
+        if (key && comboCount === 3) {
+          showMahjongSplash('碰', '三张同牌 · 碰！', false);
+          SoundEngine.playFoley('gong');
+          burstFireworksAt(wp, 0);
+        } else if (key && comboCount === 4) {
+          showMahjongSplash('槓', '四张同牌 · 杠上开花！', true);
+          SoundEngine.playFoley('gong');
+          fireworkBurst();
+          comboKey = '';
+          comboCount = 0;
+        }
+
+        // 点齐特定组合：中發白 → 碰；東南西北 → 槓
+        if (key) recentKeys.push({ key, t: now });
+        recentKeys = recentKeys.filter((r) => now - r.t < 6000);
+        const has = (k) => recentKeys.some((r) => r.key === k);
+        const eat = (keys) => { recentKeys = recentKeys.filter((r) => !keys.includes(r.key)); };
+        if (has('中') && has('發') && has('白')) {
+          eat(['中', '發', '白']);
+          showMahjongSplash('碰', '中 · 發 · 白 · 三星报喜', false);
+          SoundEngine.playFoley('gong');
+          burstFireworksAt(wp, 1);
+          setTimeout(() => burstFireworksAt(wp, 2), 180);
+          setTimeout(() => burstFireworksAt(wp, 4), 360);
+        } else if (has('東') && has('南') && has('西') && has('北')) {
+          eat(['東', '南', '西', '北']);
+          showMahjongSplash('槓', '東南西北 · 四喜临门', true);
+          SoundEngine.playFoley('gong');
+          fireworkBurst();
+        }
+
+        if (!comboHintShown && tileClickTotal === 5) {
+          comboHintShown = true;
+          showFloatingTip('小秘密：连点同一张牌三下能「碰」，点齐中·發·白也有惊喜');
+        }
+      }
+
+      // 福州味彩蛋：点树顶星星冒一句福州话祝福
+      const FUZHOU_LINES = [
+        ['圣诞快乐，食饱未？', '福州话 · 吃了吗？'],
+        ['大吉大利，好势！', '福州话 · 顺顺利利'],
+        ['来厝里食茶！', '福州话 · 来家里喝茶'],
+        ['平安康健，透年好！', '福州话 · 一年到头都好']
+      ];
+      let fuzhouCursor = 0;
+      function showFuzhouBubble() {
+        const wp = new THREE.Vector3();
+        starGroup.getWorldPosition(wp);
+        const v = wp.clone().project(camera);
+        const sx = clamp((v.x * 0.5 + 0.5) * window.innerWidth, 96, window.innerWidth - 96);
+        const sy = clamp((-v.y * 0.5 + 0.5) * window.innerHeight - 58, 130, window.innerHeight - 140);
+        const line = FUZHOU_LINES[fuzhouCursor % FUZHOU_LINES.length];
+        fuzhouCursor += 1;
+        const el = document.createElement('div');
+        el.className = 'fz-bubble';
+        const main = document.createElement('div');
+        main.className = 'fz-main';
+        main.textContent = line[0];
+        const note = document.createElement('small');
+        note.textContent = line[1];
+        el.appendChild(main);
+        el.appendChild(note);
+        el.style.left = sx + 'px';
+        el.style.top = sy + 'px';
+        document.body.appendChild(el);
+        el.animate([
+          { opacity: 0, transform: 'translate(-50%,-92%) scale(.7)' },
+          { opacity: 1, transform: 'translate(-50%,-100%) scale(1)', offset: 0.1 },
+          { opacity: 1, transform: 'translate(-50%,-100%) scale(1)', offset: 0.86 },
+          { opacity: 0, transform: 'translate(-50%,-104%) scale(.98)' }
+        ], { duration: 3800, easing: 'ease-out' }).onfinish = () => el.remove();
+        SoundEngine.playFoley('celesta', 0.9);
       }
 
       // ================= Snow Tree Assembly 下雪生成圣诞树 =================
@@ -5637,6 +5863,7 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
               const wp = new THREE.Vector3();
               starGroup.getWorldPosition(wp);
               spawnStardustBurst(wp, 32, false);
+              showFuzhouBubble();
               return;
             }
 
@@ -6253,6 +6480,35 @@ const MAHJONG_TILE_NORM_B64 = {'1条': 'iVBORw0KGgoAAAANSUhEUgAAAJAAAADYCAIAAACL
       };
       window.__viewProbe = function () {
         return { aspect: camera.aspect, camDist: state.camDistCur, w: window.innerWidth, h: window.innerHeight };
+      };
+      // read-only helpers for the mahjong easter-egg self-check
+      window.__tilesProbe = function () {
+        const out = [];
+        mochiItems.forEach((m, i) => {
+          const wp = new THREE.Vector3();
+          m.anchor.getWorldPosition(wp);
+          const v = wp.clone().project(camera);
+          out.push({ i, key: m.texKey || '', kind: m.tile ? m.tile.kind : '',
+            x: Math.round((v.x * 0.5 + 0.5) * window.innerWidth),
+            y: Math.round((-v.y * 0.5 + 0.5) * window.innerHeight),
+            z: +v.z.toFixed(3) });
+        });
+        return out;
+      };
+      window.__pokeTile = function (i) {
+        const m = mochiItems[i];
+        if (m) pokeMochi(m);
+        return !!m;
+      };
+      window.__starScreen = function () {
+        const wp = new THREE.Vector3();
+        starGroup.getWorldPosition(wp);
+        const v = wp.clone().project(camera);
+        return { x: Math.round((v.x * 0.5 + 0.5) * window.innerWidth),
+                 y: Math.round((-v.y * 0.5 + 0.5) * window.innerHeight) };
+      };
+      window.__comboProbe = function () {
+        return { key: comboKey, count: comboCount, splash: !!activeSplash };
       };
     })();
   </script>
