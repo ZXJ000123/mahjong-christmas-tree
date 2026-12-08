@@ -2405,6 +2405,7 @@
         textBlend: 0,
         textAutoShown: false,
         textWasAuto: false,
+        textHoldArmed: false,
         lastFireworkAt: 0,
         treeReveal: 0,
         snowAsmT: -1,
@@ -2756,13 +2757,14 @@
       const FOLIAGE_COUNT = 26500;
 
       // ================= Tree ⇄ Title Calligraphy Morph (圣诞树本体变形为文字) =================
-      // The title glyphs are rasterized once on an offscreen canvas; each needle is assigned a
-      // deterministic (seed-hashed) sample point. Needles landing on ink become glowing gold
-      // letter-particles that spell 「麻将圣诞树」; the rest fly outward like shed needles.
-      const TEXT_WORLD_W = 8.0;   // world width of the title band
-      const TEXT_WORLD_H = 2.0;   // world height of the title band
+      // The title glyphs are rasterized once on an offscreen canvas. A dedicated dense
+      // particle system (buildTextLettersSystem) lands EVERY particle on glyph ink so the
+      // five characters read as solid glowing strokes; the tree needles meanwhile all fan
+      // outward like shed pine needles, leaving the letters standing alone against the sky.
+      const TEXT_WORLD_W = 7.8;   // world width of the title band
+      const TEXT_WORLD_H = 2.1;   // world height of the title band
       const TEXT_WORLD_Y = 3.75;  // world center height of the title band
-      const TEXT_HOLD_SEC = 5.6;  // how long the title holds before the tree regrows
+      const TEXT_HOLD_SEC = 6.5;  // how long the title holds before the tree regrows
       const frac = (x) => x - Math.floor(x);
       let mahjongTitleMask = null;
       function getMahjongTitleMask() {
@@ -2774,10 +2776,10 @@
         ctx.clearRect(0, 0, w, h);
         ctx.fillStyle = '#ffffff';
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 2;
         ctx.lineJoin = 'round';
-        ctx.font = '900 72px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
-        try { ctx.letterSpacing = '6px'; } catch (e) {}
+        ctx.font = '900 80px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
+        try { ctx.letterSpacing = '16px'; } catch (e) {}
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('麻将圣诞树', w / 2, h / 2 + 4);
@@ -2910,39 +2912,24 @@
           seeds[i] = Math.random() * 100;
         }
 
-        // Bake the title-morph targets: glyph ink becomes the letter strokes,
-        // everything else fans outward and sinks like shed pine needles.
+        // Bake the title-morph targets: the tree needles always fan outward and sink
+        // like shed pine needles. The letters themselves are drawn by a dedicated dense
+        // particle system (buildTextLettersSystem) so the strokes stay crisp and steady.
         const textPos = new Float32Array(FOLIAGE_COUNT * 3);
         const textHit = new Float32Array(FOLIAGE_COUNT);
         {
-          const mask = getMahjongTitleMask();
           for (let i = 0; i < FOLIAGE_COUNT; i++) {
             const i3 = i * 3;
             const s = seeds[i] + 7.31;
-            let h1 = 0, h2 = 0, onInk = false;
-            for (let k = 0; k < 2 && !onInk; k++) {
-              const hk1 = frac(Math.sin(s * (127.1 + k * 57.7)) * 43758.5453);
-              const hk2 = frac(Math.sin(s * (269.5 + k * 73.9)) * 28001.8384);
-              const px = Math.min(mask.w - 1, Math.floor(hk1 * mask.w));
-              const py = Math.min(mask.h - 1, Math.floor(hk2 * mask.h));
-              if (mask.data[py * mask.w + px] > 0.5) { h1 = hk1; h2 = hk2; onInk = true; }
-            }
-            if (onInk) {
-              textHit[i] = 1;
-              textPos[i3]     = (h1 - 0.5) * TEXT_WORLD_W;
-              textPos[i3 + 1] = TEXT_WORLD_Y + (h2 - 0.5) * TEXT_WORLD_H;
-              textPos[i3 + 2] = (h1 - 0.5) * 0.35;
-            } else {
-              const ha = frac(Math.sin(s * 127.1) * 43758.5453);
-              const hb = frac(Math.sin(s * 269.5) * 28001.8384);
-              textHit[i] = 0;
-              // Blown clear of the title band so the letters stand alone against the sky
-              const ga = ha * 6.28318;
-              const radius = 4.7 + hb * 3.6;
-              textPos[i3]     = Math.cos(ga) * radius;
-              textPos[i3 + 1] = 0.8 + ha * 3.4;
-              textPos[i3 + 2] = Math.sin(ga) * radius;
-            }
+            const ha = frac(Math.sin(s * 127.1) * 43758.5453);
+            const hb = frac(Math.sin(s * 269.5) * 28001.8384);
+            textHit[i] = 0;
+            // Blown clear of the title band so the letters stand alone against the sky
+            const ga = ha * 6.28318;
+            const radius = 4.7 + hb * 3.6;
+            textPos[i3]     = Math.cos(ga) * radius;
+            textPos[i3 + 1] = 0.8 + ha * 3.4;
+            textPos[i3 + 2] = Math.sin(ga) * radius;
           }
         }
         geo.setAttribute('aTextPos', new THREE.BufferAttribute(textPos, 3));
@@ -3075,6 +3062,106 @@
       treeGroup.add(foliagePoints);
       const foliageMirrorPoints = buildFoliageSystem(true);
       mirrorGroup.add(foliageMirrorPoints);
+
+      // ================= Dense Title Letter System (聚成「麻将圣诞树」大字) =================
+      // The letters are a dedicated point cloud: every particle lands exactly on glyph ink
+      // (24 hash attempts), glows a steady warm gold-white with NO twinkle, and uses a fixed
+      // pixel size so the strokes are equally crisp on desktop and phone. The tree needles
+      // themselves all fan away, so nothing blurs the letter strokes.
+      const TEXT_COUNT = 30000;
+      function buildTextLettersSystem() {
+        const geo = new THREE.BufferGeometry();
+        const textPos = new Float32Array(TEXT_COUNT * 3);
+        const fromPos = new Float32Array(TEXT_COUNT * 3);
+        const delays = new Float32Array(TEXT_COUNT);
+        const sizes = new Float32Array(TEXT_COUNT);
+        const seeds = new Float32Array(TEXT_COUNT);
+        const mask = getMahjongTitleMask();
+        for (let i = 0; i < TEXT_COUNT; i++) {
+          const i3 = i * 3;
+          const s = i + 1.7;
+          let h1 = 0, h2 = 0;
+          for (let k = 0; k < 24; k++) {
+            const hk1 = frac(Math.sin(s * (127.1 + k * 57.7)) * 43758.5453);
+            const hk2 = frac(Math.sin(s * (269.5 + k * 73.9)) * 28001.8384);
+            const px = Math.min(mask.w - 1, Math.floor(hk1 * mask.w));
+            const py = Math.min(mask.h - 1, Math.floor(hk2 * mask.h));
+            if (mask.data[py * mask.w + px] > 0.5) { h1 = hk1; h2 = hk2; break; }
+          }
+          // Letter stroke point (gentle z-arc keeps a hand-arranged 3D feel)
+          textPos[i3]     = (h1 - 0.5) * TEXT_WORLD_W;
+          textPos[i3 + 1] = TEXT_WORLD_Y + (h2 - 0.5) * TEXT_WORLD_H;
+          textPos[i3 + 2] = (h1 - 0.5) * 0.28;
+          // Gather-in start: a loose ring where the shed needles are drifting
+          const ga = frac(Math.sin(s * 91.7) * 24634.6345) * 6.28318;
+          const gr = 3.6 + frac(Math.sin(s * 311.3) * 15245.2351) * 4.2;
+          fromPos[i3]     = Math.cos(ga) * gr;
+          fromPos[i3 + 1] = 0.9 + frac(Math.sin(s * 57.3) * 40921.231) * 3.2;
+          fromPos[i3 + 2] = Math.sin(ga) * gr;
+          delays[i] = Math.pow(frac(Math.sin(s * 777.7) * 9875.4321), 1.6);
+          sizes[i]  = 3.4 + frac(Math.sin(s * 451.9) * 23387.953) * 2.4;   // ~3.4–5.8 px dots
+          seeds[i]  = frac(Math.sin(s * 997.3) * 19993.723) * 100;
+        }
+        geo.setAttribute('position', new THREE.BufferAttribute(fromPos.slice(), 3));
+        geo.setAttribute('aTextPos', new THREE.BufferAttribute(textPos, 3));
+        geo.setAttribute('aFrom', new THREE.BufferAttribute(fromPos, 3));
+        geo.setAttribute('aDelay', new THREE.BufferAttribute(delays, 1));
+        geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+        geo.setAttribute('aSeed', new THREE.BufferAttribute(seeds, 1));
+
+        const mat = new THREE.ShaderMaterial({
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          uniforms: foliageUniforms,
+          vertexShader: `
+            uniform float uText;
+            uniform float uTime;
+            uniform float uPixelRatio;
+            attribute vec3 aTextPos;
+            attribute vec3 aFrom;
+            attribute float aDelay;
+            attribute float aSize;
+            attribute float aSeed;
+            varying float vAlpha;
+            void main() {
+              // Staggered gather: particles sweep in from the shed-needle ring
+              float prog = clamp((uText - aDelay * 0.42) / max(0.0001, 1.0 - aDelay * 0.42), 0.0, 1.0);
+              float ease = prog * prog * (3.0 - 2.0 * prog);
+              vec3 p = mix(aFrom, aTextPos, ease);
+              p.x += sin(uTime * 1.1 + aSeed) * 0.012 * (1.0 - uText);
+              p.y += cos(uTime * 1.3 + aSeed * 1.2) * 0.010 * (1.0 - uText);
+              vec4 mv = modelViewMatrix * vec4(p, 1.0);
+              gl_Position = projectionMatrix * mv;
+              // Fixed pixel size → identical legibility on desktop and phone
+              gl_PointSize = aSize * uPixelRatio * (0.85 + 0.3 * ease);
+              // Steady warm glow while holding the shape (no twinkle = readable)
+              vAlpha = uText * (0.90 + 0.10 * sin(uTime * 1.7 + aSeed * 2.1));
+            }
+          `,
+          fragmentShader: `
+            varying float vAlpha;
+            void main() {
+              vec2 uv = gl_PointCoord - 0.5;
+              float d = length(uv) * 2.0;
+              if (d > 1.0) discard;
+              float core = exp(-d * d * 4.6);
+              float rim = smoothstep(0.55, 0.8, d) * (1.0 - smoothstep(0.8, 1.0, d)) * 0.25;
+              float intensity = core + rim;
+              // Warm gold-white letter strokes
+              vec3 col = mix(vec3(1.0, 0.88, 0.5), vec3(1.0, 0.97, 0.86), core);
+              gl_FragColor = vec4(col * (1.05 + core * 0.35), clamp(intensity * vAlpha, 0.0, 1.0));
+            }
+          `
+        });
+        const pts = new THREE.Points(geo, mat);
+        pts.renderOrder = 3;
+        pts.frustumCulled = false;
+        pts.visible = false;
+        return pts;
+      }
+      const textLettersPoints = buildTextLettersSystem();
+      treeGroup.add(textLettersPoints);
 
       // ================= Snow Tree Assembly (下雪生成圣诞树) =================
       const SNOW_ASM_COUNT = 520;
@@ -4284,12 +4371,12 @@
           setTimeout(() => fireworkBurst(), 1700);
         }
         if (mode === 'text') {
-          // The tree dissolves and re-spells itself as 「麻将圣诞树」, then regrows
+          // The tree dissolves and re-spells itself as 「麻将圣诞树」, then regrows.
+          // The hold timer is armed later, once the letters are actually fully formed
+          // (see the update loop) so slow devices get the full readable hold too.
           if (!silent) state.textWasAuto = false;
+          state.textHoldArmed = false;
           clearTimeout(textReturnTimer);
-          textReturnTimer = setTimeout(() => {
-            if (state.spatialMode === 'text') setSpatialMode('tree', state.textWasAuto);
-          }, TEXT_HOLD_SEC * 1000);
         }
         syncNavigationUI();
       }
@@ -5597,6 +5684,20 @@
         foliageUniforms.uVortex.value  = state.vortexBlend;
         foliageUniforms.uBouquet.value = state.bouquetBlend;
         foliageUniforms.uText.value    = state.textBlend;
+        textLettersPoints.visible = state.textBlend > 0.01;
+        // Arm the "return to tree" timer only once the letters are fully formed, so the
+        // readable hold lasts the full TEXT_HOLD_SEC even on slow devices
+        if (state.spatialMode === 'text') {
+          if (state.textBlend > 0.99 && !state.textHoldArmed) {
+            state.textHoldArmed = true;
+            clearTimeout(textReturnTimer);
+            textReturnTimer = setTimeout(() => {
+              if (state.spatialMode === 'text') setSpatialMode('tree', state.textWasAuto);
+            }, TEXT_HOLD_SEC * 1000);
+          }
+        } else {
+          state.textHoldArmed = false;
+        }
 
         // ===== Snow Tree Assembly 下雪生成圣诞树 & ambient snowfall =====
         if (state.snowAsmT >= 0) {
@@ -5964,22 +6065,19 @@
       };
       window.__textShow = function () { state.textAutoShown = true; setSpatialMode('text'); };
       window.__textStats = function () {
-        const g = foliagePoints.geometry;
-        const hits = g.getAttribute('aTextHit').array;
+        const g = textLettersPoints.geometry;
         const pos = g.getAttribute('aTextPos').array;
         let n = 0;
         const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
-        for (let i = 0; i < hits.length; i++) {
-          if (hits[i] > 0.5) {
-            n++;
-            for (let k = 0; k < 3; k++) {
-              const v = pos[i * 3 + k];
-              if (v < mn[k]) mn[k] = v;
-              if (v > mx[k]) mx[k] = v;
-            }
+        for (let i = 0; i < pos.length; i += 3) {
+          n++;
+          for (let k = 0; k < 3; k++) {
+            const v = pos[i + k];
+            if (v < mn[k]) mn[k] = v;
+            if (v > mx[k]) mx[k] = v;
           }
         }
-        return { hits: n, total: hits.length, min: mn, max: mx };
+        return { count: n, visible: textLettersPoints.visible, blend: state.textBlend, min: mn, max: mx };
       };
       window.__titleMaskShot = function () {
         const m = getMahjongTitleMask();
