@@ -1381,49 +1381,9 @@
         display: none;
       }
     }
-
-    /* 开场标题：一眼看懂「这是什么」 */
-    #introTitle {
-      position: fixed;
-      left: 0; right: 0;
-      top: 19%;
-      z-index: 90;
-      text-align: center;
-      pointer-events: none;
-      opacity: 0;
-      animation: introTitleCycle 6.5s ease forwards;
-    }
-    #introTitle .it-main {
-      font-size: clamp(34px, 8.5vw, 76px);
-      font-weight: 800;
-      letter-spacing: 0.06em;
-      background: linear-gradient(180deg, #ffe9ad 0%, #f6c85f 55%, #d9992e 100%);
-      -webkit-background-clip: text;
-      background-clip: text;
-      color: transparent;
-      filter: drop-shadow(0 3px 14px rgba(246, 200, 95, 0.35));
-    }
-    #introTitle .it-sub {
-      margin-top: 0.55em;
-      font-size: clamp(13px, 3.4vw, 19px);
-      font-weight: 500;
-      letter-spacing: 0.12em;
-      color: rgba(255, 244, 214, 0.82);
-      text-shadow: 0 1px 10px rgba(0, 0, 0, 0.55);
-    }
-    @keyframes introTitleCycle {
-      0% { opacity: 0; transform: translateY(14px); }
-      10% { opacity: 1; transform: translateY(0); }
-      72% { opacity: 1; }
-      100% { opacity: 0; transform: translateY(-10px); }
-    }
   </style>
 </head>
 <body>
-  <div id="introTitle" aria-hidden="true">
-    <div class="it-main">麻将圣诞树</div>
-    <div class="it-sub">64 张福州麻将牌 · 挂成一棵会放烟花的圣诞树</div>
-  </div>
   <div id="canvasContainer"></div>
   <div id="vignetteOverlay"></div>
   <canvas id="overlayFxCanvas"></canvas>
@@ -1700,6 +1660,9 @@
     <div class="dock-group" role="tablist" aria-label="Modes">
       <button type="button" class="spatial-mode-btn active" data-mode="tree" aria-label="Tree">
         <svg viewBox="0 0 24 24"><polygon points="12 2.5 5.5 12.5 9.2 12.5 6 19.5 18 19.5 14.8 12.5 18.5 12.5 12 2.5"/><line x1="12" y1="19.5" x2="12" y2="22"/></svg>
+      </button>
+      <button type="button" class="spatial-mode-btn" data-mode="text" aria-label="Spell Title">
+        <svg viewBox="0 0 24 24"><text x="12" y="16.6" text-anchor="middle" font-size="14" font-weight="700" fill="currentColor" font-family="'Microsoft YaHei', 'PingFang SC', sans-serif">字</text></svg>
       </button>
       <button type="button" class="spatial-mode-btn" data-mode="bouquet" aria-label="Flower Bouquet">
         <svg viewBox="0 0 24 24"><circle cx="12" cy="5.4" r="1.5"/><circle cx="8.6" cy="7.2" r="1.4"/><circle cx="15.4" cy="7.2" r="1.4"/><circle cx="7" cy="10.6" r="1.4"/><circle cx="17" cy="10.6" r="1.4"/><circle cx="12" cy="10.4" r="1.6"/><path d="M12 12.8V21"/><path d="M9.4 17.6c0-1.5.9-2.9 2.6-2.9 1.7 0 2.6 1.4 2.6 2.9-1.4.7-3.8.7-5.2 0z"/></svg>
@@ -2439,6 +2402,9 @@
         nebulaBlend: 0,
         vortexBlend: 0,
         bouquetBlend: 0,
+        textBlend: 0,
+        textAutoShown: false,
+        textWasAuto: false,
         lastFireworkAt: 0,
         treeReveal: 0,
         snowAsmT: -1,
@@ -2788,6 +2754,40 @@
 
       // 26,500 Volumetric Sculpted Pine Boughs & Prismatic Starburst Bokeh
       const FOLIAGE_COUNT = 26500;
+
+      // ================= Tree ⇄ Title Calligraphy Morph (圣诞树本体变形为文字) =================
+      // The title glyphs are rasterized once on an offscreen canvas; each needle is assigned a
+      // deterministic (seed-hashed) sample point. Needles landing on ink become glowing gold
+      // letter-particles that spell 「麻将圣诞树」; the rest fly outward like shed needles.
+      const TEXT_WORLD_W = 8.0;   // world width of the title band
+      const TEXT_WORLD_H = 2.0;   // world height of the title band
+      const TEXT_WORLD_Y = 3.75;  // world center height of the title band
+      const TEXT_HOLD_SEC = 5.6;  // how long the title holds before the tree regrows
+      const frac = (x) => x - Math.floor(x);
+      let mahjongTitleMask = null;
+      function getMahjongTitleMask() {
+        if (mahjongTitleMask) return mahjongTitleMask;
+        const w = 512, h = 128;
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const ctx = c.getContext('2d');
+        ctx.clearRect(0, 0, w, h);
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.lineJoin = 'round';
+        ctx.font = '900 72px "Microsoft YaHei", "PingFang SC", "Noto Sans SC", sans-serif';
+        try { ctx.letterSpacing = '6px'; } catch (e) {}
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('麻将圣诞树', w / 2, h / 2 + 4);
+        ctx.strokeText('麻将圣诞树', w / 2, h / 2 + 4);
+        const img = ctx.getImageData(0, 0, w, h).data;
+        const data = new Uint8Array(w * h);
+        for (let i = 0; i < w * h; i++) data[i] = img[i * 4 + 3] > 120 ? 1 : 0;
+        mahjongTitleMask = { w, h, data };
+        return mahjongTitleMask;
+      }
       const foliageUniforms = {
         uTime: { value: 0 },
         uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
@@ -2797,6 +2797,7 @@
         uVortex: { value: 0 },
         uBouquet: { value: 0 },
         uBouquetAxis: { value: TREE_BASE_Y * 2 + TREE_HEIGHT },
+        uText: { value: 0 },
         uShimmer: { value: 0.86 },
         uPal0: { value: new THREE.Color(initPal.foliage[0]) },
         uPal1: { value: new THREE.Color(initPal.foliage[1]) },
@@ -2909,6 +2910,44 @@
           seeds[i] = Math.random() * 100;
         }
 
+        // Bake the title-morph targets: glyph ink becomes the letter strokes,
+        // everything else fans outward and sinks like shed pine needles.
+        const textPos = new Float32Array(FOLIAGE_COUNT * 3);
+        const textHit = new Float32Array(FOLIAGE_COUNT);
+        {
+          const mask = getMahjongTitleMask();
+          for (let i = 0; i < FOLIAGE_COUNT; i++) {
+            const i3 = i * 3;
+            const s = seeds[i] + 7.31;
+            let h1 = 0, h2 = 0, onInk = false;
+            for (let k = 0; k < 2 && !onInk; k++) {
+              const hk1 = frac(Math.sin(s * (127.1 + k * 57.7)) * 43758.5453);
+              const hk2 = frac(Math.sin(s * (269.5 + k * 73.9)) * 28001.8384);
+              const px = Math.min(mask.w - 1, Math.floor(hk1 * mask.w));
+              const py = Math.min(mask.h - 1, Math.floor(hk2 * mask.h));
+              if (mask.data[py * mask.w + px] > 0.5) { h1 = hk1; h2 = hk2; onInk = true; }
+            }
+            if (onInk) {
+              textHit[i] = 1;
+              textPos[i3]     = (h1 - 0.5) * TEXT_WORLD_W;
+              textPos[i3 + 1] = TEXT_WORLD_Y + (h2 - 0.5) * TEXT_WORLD_H;
+              textPos[i3 + 2] = (h1 - 0.5) * 0.35;
+            } else {
+              const ha = frac(Math.sin(s * 127.1) * 43758.5453);
+              const hb = frac(Math.sin(s * 269.5) * 28001.8384);
+              textHit[i] = 0;
+              // Blown clear of the title band so the letters stand alone against the sky
+              const ga = ha * 6.28318;
+              const radius = 4.7 + hb * 3.6;
+              textPos[i3]     = Math.cos(ga) * radius;
+              textPos[i3 + 1] = 0.8 + ha * 3.4;
+              textPos[i3 + 2] = Math.sin(ga) * radius;
+            }
+          }
+        }
+        geo.setAttribute('aTextPos', new THREE.BufferAttribute(textPos, 3));
+        geo.setAttribute('aTextHit', new THREE.BufferAttribute(textHit, 1));
+
         geo.setAttribute('position', new THREE.BufferAttribute(treePos, 3));
         geo.setAttribute('aHeart', new THREE.BufferAttribute(heartPos, 3));
         geo.setAttribute('aScatter', new THREE.BufferAttribute(scatterPos, 3));
@@ -2933,6 +2972,7 @@
             uniform float uVortex;
             uniform float uBouquet;
             uniform float uBouquetAxis;
+            uniform float uText;
             uniform float uShimmer;
             uniform vec3 uPal0;
             uniform vec3 uPal1;
@@ -2948,6 +2988,8 @@
             attribute float aTint;
             attribute float aSize;
             attribute float aSeed;
+            attribute vec3 aTextPos;
+            attribute float aTextHit;
             varying vec3 vCol;
             varying float vTwinkle;
             varying float vStarMask;
@@ -2974,11 +3016,14 @@
               // Bouquet flip: mirror the whole tree vertically so it inverts into a flower bouquet
               p.y = mix(p.y, uBouquetAxis - p.y, uBouquet);
 
+              // Title calligraphy morph: the tree body re-spells itself as 「麻将圣诞树」
+              p = mix(p, aTextPos, uText);
+
               // Gentle organic pine-bough breathing + spiral shimmer wave
               float spiralWave = sin(p.y * 2.2 - uTime * 2.1 + atan(p.x, p.z) * 2.0) * 0.5 + 0.5;
-              p.x += sin(uTime * 1.15 + aSeed) * 0.024;
-              p.y += cos(uTime * 1.35 + aSeed * 1.3) * 0.020;
-              p.z += cos(uTime * 1.05 + aSeed * 0.8) * 0.024;
+              p.x += sin(uTime * 1.15 + aSeed) * (0.024 - 0.012 * uText);
+              p.y += cos(uTime * 1.35 + aSeed * 1.3) * (0.020 - 0.010 * uText);
+              p.z += cos(uTime * 1.05 + aSeed * 0.8) * (0.024 - 0.012 * uText);
 
               vec4 mv = modelViewMatrix * vec4(p, 1.0);
               gl_Position = projectionMatrix * mv;
@@ -2987,6 +3032,8 @@
               // Subtle micro-chromatic shift per needle for painterly richness
               baseC += vec3(aTint * 0.16, aTint * 0.10, -aTint * 0.12);
               baseC = mix(baseC, uPal5, spiralWave * 0.16 * uShimmer);
+              // Glyph particles turn into warm gold letter strokes while spelling the title
+              baseC = mix(baseC, vec3(1.0, 0.90, 0.55) + spiralWave * 0.10, uText * aTextHit);
 
               float twSpeed = aRole > 2.5 ? 3.8 : 2.2;
               float tw = 0.58 + 0.42 * sin(uTime * twSpeed + aSeed * 3.7);
@@ -2995,7 +3042,7 @@
               vStarMask = (aRole > 4.5 || (aRole > 2.5 && mod(aSeed, 4.0) < 1.0)) ? 1.0 : 0.0;
 
               float pulseSize = 0.82 + 0.32 * tw + spiralWave * 0.12 * uShimmer;
-              gl_PointSize = aSize * uPixelRatio * (1.0 / max(1.2, -mv.z)) * pulseSize;
+              gl_PointSize = aSize * uPixelRatio * (1.0 / max(1.2, -mv.z)) * pulseSize * (1.0 + uText * aTextHit * 1.8);
             }
           `,
           fragmentShader: `
@@ -3150,6 +3197,14 @@
         const jewelBloom = 1.0 + clamp((jewelBouqY - TREE_BASE_Y) / TREE_HEIGHT, 0, 1) * 0.26;
         const bouquetSlot = new THREE.Vector3(treeSlot.x * jewelBloom, jewelBouqY, treeSlot.z * jewelBloom);
 
+        // Title morph: jewels drift outward and sink while the tree spells the title
+        const jta = 1.5 + ((i * 5) % 13) / 12 * 1.8;
+        const textAwaySlot = new THREE.Vector3(
+          treeSlot.x * jta + Math.sin(i * 1.9) * 0.4,
+          Math.max(0.22, treeSlot.y * 0.24 - 0.55),
+          treeSlot.z * jta + Math.cos(i * 1.9) * 0.4
+        );
+
         treeGroup.add(holder);
         coutureJewels.push({
           holder,
@@ -3160,6 +3215,7 @@
           nebulaSlot,
           vortexSlot,
           bouquetSlot,
+          textAwaySlot,
           curPos: treeSlot.clone(),
           phase: Math.random() * Math.PI * 2
         });
@@ -3520,7 +3576,15 @@
           hangSlot.z * bouqBloom
         );
 
-        return { heartSlot, scatterSlot, nebulaSlot, vortexSlot, stackSlot, gatherSlot, bouquetSlot };
+        // Title morph: tiles slide off the dissolving tree and settle on the snow
+        const ta = 1.5 + ((idx * 7) % 11) / 10 * 1.7;
+        const textAwaySlot = new THREE.Vector3(
+          hangSlot.x * ta + Math.sin(idx * 2.1) * 0.5,
+          Math.max(0.3, hangSlot.y * 0.26 - 0.5),
+          hangSlot.z * ta + Math.cos(idx * 2.1) * 0.5
+        );
+
+        return { heartSlot, scatterSlot, nebulaSlot, vortexSlot, stackSlot, gatherSlot, bouquetSlot, textAwaySlot };
       }
 
       function spawnMochiOrnament({ hNorm, theta, baseScale, fromNozzle = false }) {
@@ -4186,6 +4250,7 @@
       }
 
       // ================= Snow Tree Assembly 下雪生成圣诞树 =================
+      let textReturnTimer = null;
       function triggerSnowTreeAssembly() {
         state.snowAsmT = 0;
       }
@@ -4217,6 +4282,14 @@
           setTimeout(() => fireworkBurst(), 650);
           setTimeout(() => fireworkBurst(), 1150);
           setTimeout(() => fireworkBurst(), 1700);
+        }
+        if (mode === 'text') {
+          // The tree dissolves and re-spells itself as 「麻将圣诞树」, then regrows
+          if (!silent) state.textWasAuto = false;
+          clearTimeout(textReturnTimer);
+          textReturnTimer = setTimeout(() => {
+            if (state.spatialMode === 'text') setSpatialMode('tree', state.textWasAuto);
+          }, TEXT_HOLD_SEC * 1000);
         }
         syncNavigationUI();
       }
@@ -5404,6 +5477,7 @@
           runAnimatedLeverDispense();
         } else if (e.key === '1') setSpatialMode('tree');
         else if (e.key === '2') setSpatialMode('bouquet');
+        else if (e.key === '3') setSpatialMode('text');
         else if (e.key.toLowerCase() === 'w') triggerMochiDominoWave();
       });
 
@@ -5515,12 +5589,14 @@
         state.nebulaBlend  = lerp(state.nebulaBlend,  state.spatialMode === 'nebula'  ? 1 : 0, mRate);
         state.vortexBlend  = lerp(state.vortexBlend,  state.spatialMode === 'vortex'  ? 1 : 0, mRate);
         state.bouquetBlend = lerp(state.bouquetBlend, state.spatialMode === 'bouquet' ? 1 : 0, mRate);
+        state.textBlend    = lerp(state.textBlend,    state.spatialMode === 'text'    ? 1 : 0, mRate);
 
         foliageUniforms.uHeart.value   = state.heartBlend;
         foliageUniforms.uScatter.value = state.scatterBlend;
         foliageUniforms.uNebula.value  = state.nebulaBlend;
         foliageUniforms.uVortex.value  = state.vortexBlend;
         foliageUniforms.uBouquet.value = state.bouquetBlend;
+        foliageUniforms.uText.value    = state.textBlend;
 
         // ===== Snow Tree Assembly 下雪生成圣诞树 & ambient snowfall =====
         if (state.snowAsmT >= 0) {
@@ -5555,6 +5631,12 @@
           if (state.snowAsmT > SNOW_DIS) { state.snowAsmT = -1; state.treeReveal = 1; }
           else state.treeReveal = lerp(state.treeReveal, state.snowAsmT > SNOW_FALL - 0.12 ? 1 : 0, Math.min(1, dt * 2.4));
         }
+        // Once the opening snowfall has settled the tree, let it spell its own name
+        if (!state.textAutoShown && state.treeReveal > 0.995 && state.snowAsmT < 0 && state.spatialMode === 'tree') {
+          state.textAutoShown = true;
+          state.textWasAuto = true;
+          setSpatialMode('text', true);
+        }
         // Ambient snowfall always drifting
         {
           const arr = ambGeo.getAttribute('position').array;
@@ -5571,7 +5653,7 @@
           ambGeo.getAttribute('position').needsUpdate = true;
         }
 
-        const nonTree = clamp(state.heartBlend + state.scatterBlend + state.nebulaBlend + state.vortexBlend + state.bouquetBlend, 0, 1);
+        const nonTree = clamp(state.heartBlend + state.scatterBlend + state.nebulaBlend + state.vortexBlend + state.bouquetBlend + state.textBlend, 0, 1);
         ribbonUniformsList[0].uOpacity.value = 0.62 * (1 - nonTree);
         ribbonUniformsList[1].uOpacity.value = 0.50 * (1 - nonTree);
         ribbonUniformsList[2].uOpacity.value = 0.44 * (1 - nonTree);
@@ -5590,6 +5672,7 @@
           if (state.nebulaBlend > 0.005) jTarget.lerp(jw.nebulaSlot, state.nebulaBlend);
           if (state.vortexBlend > 0.005) jTarget.lerp(jw.vortexSlot, state.vortexBlend);
           if (state.bouquetBlend > 0.005) jTarget.lerp(jw.bouquetSlot, state.bouquetBlend);
+          if (state.textBlend > 0.005) jTarget.lerp(jw.textAwaySlot, state.textBlend);
           jw.curPos.lerp(jTarget, Math.min(1, dt * 6.2));
           jw.holder.position.copy(jw.curPos);
           jw.holder.position.y += Math.sin(elapsed * 2.0 + jw.phase) * 0.018;
@@ -5702,6 +5785,7 @@
           if (state.nebulaBlend > 0.005) targetPos.lerp(m.nebulaSlot, state.nebulaBlend);
           if (state.vortexBlend > 0.005) targetPos.lerp(m.vortexSlot, state.vortexBlend);
           if (state.bouquetBlend > 0.005) targetPos.lerp(m.bouquetSlot, state.bouquetBlend);
+          if (state.textBlend > 0.005) targetPos.lerp(m.textAwaySlot, state.textBlend);
 
           if (m.flightT < 1.0) {
             m.flightT = Math.min(1.0, m.flightT + dt * 2.4);
@@ -5795,6 +5879,11 @@
             pc.curScale = lerp(pc.curScale, 1.32, Math.min(1, dt * 7));
           } else {
             const localTarget = pc.treeSlot.clone().lerp(pc.nebulaSlot, state.nebulaBlend);
+            if (state.textBlend > 0.005) {
+              localTarget.y = lerp(localTarget.y, 0.25, state.textBlend);
+              localTarget.x *= 1 + 1.1 * state.textBlend;
+              localTarget.z *= 1 + 1.1 * state.textBlend;
+            }
             const worldTarget = localTarget.applyMatrix4(worldPivot.matrixWorld);
             pc.root.position.lerp(worldTarget, Math.min(1, dt * 6));
             dummyObj.position.copy(pc.root.position);
@@ -5871,7 +5960,39 @@
 
       // read-only debug probe (used by headless self-verification)
       window.__treeProbe = function () {
-        return { reveal: state.treeReveal, asm: state.snowAsmT, mode: state.spatialMode, bouquet: state.bouquetBlend };
+        return { reveal: state.treeReveal, asm: state.snowAsmT, mode: state.spatialMode, bouquet: state.bouquetBlend, text: state.textBlend, textShown: state.textAutoShown };
+      };
+      window.__textShow = function () { state.textAutoShown = true; setSpatialMode('text'); };
+      window.__textStats = function () {
+        const g = foliagePoints.geometry;
+        const hits = g.getAttribute('aTextHit').array;
+        const pos = g.getAttribute('aTextPos').array;
+        let n = 0;
+        const mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
+        for (let i = 0; i < hits.length; i++) {
+          if (hits[i] > 0.5) {
+            n++;
+            for (let k = 0; k < 3; k++) {
+              const v = pos[i * 3 + k];
+              if (v < mn[k]) mn[k] = v;
+              if (v > mx[k]) mx[k] = v;
+            }
+          }
+        }
+        return { hits: n, total: hits.length, min: mn, max: mx };
+      };
+      window.__titleMaskShot = function () {
+        const m = getMahjongTitleMask();
+        const c = document.createElement('canvas');
+        c.width = m.w; c.height = m.h;
+        const g = c.getContext('2d');
+        const img = g.createImageData(m.w, m.h);
+        for (let i = 0; i < m.w * m.h; i++) {
+          img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = 255;
+          img.data[i * 4 + 3] = m.data[i] ? 255 : 0;
+        }
+        g.putImageData(img, 0, 0);
+        return c.toDataURL('image/png');
       };
       window.__fwTest = function () { fireworkBurst(); };
       window.__fwProbe = function () { return { n: fwParticles.length, running: fwRunning, scale: fwScale, res: [fwCanvas.width, fwCanvas.height] }; };
